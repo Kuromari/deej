@@ -66,6 +66,7 @@ func (s *ledServer) registerEditorRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/ports", s.handlePorts)
 	mux.HandleFunc("/api/mapping", s.handleMapping)
 	mux.HandleFunc("/api/port", s.handlePort)
+	mux.HandleFunc("/api/master-range", s.handleMasterRange)
 }
 
 func (s *ledServer) editorReady(w http.ResponseWriter) bool {
@@ -379,6 +380,60 @@ func (s *ledServer) handlePort(w http.ResponseWriter, r *http.Request) {
 
 	if err := s.deej.config.SaveCOMPort(found); err != nil {
 		s.logger.Warnw("Failed to save COM port", "error", err)
+		s.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not save config.yaml"})
+		return
+	}
+
+	s.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// SaveMasterVolumeRange writes the master volume range to the user's config file (see SaveSliderMapping)
+func (cc *CanonicalConfig) SaveMasterVolumeRange(r volumeRange) error {
+	v := viper.New()
+	v.SetConfigFile(cc.userConfig.ConfigFileUsed())
+
+	if err := v.ReadInConfig(); err != nil {
+		return fmt.Errorf("read config: %w", err)
+	}
+
+	v.Set(configKeyMasterVolumeMin, r.Min)
+	v.Set(configKeyMasterVolumeMax, r.Max)
+
+	if err := v.WriteConfig(); err != nil {
+		return fmt.Errorf("write config: %w", err)
+	}
+
+	return nil
+}
+
+func (s *ledServer) handleMasterRange(w http.ResponseWriter, r *http.Request) {
+	method := http.MethodGet
+	if r.Method == http.MethodPost {
+		method = http.MethodPost
+	}
+
+	if !s.authorizeAPI(w, r, method) || !s.editorReady(w) {
+		return
+	}
+
+	if method == http.MethodGet {
+		s.writeJSON(w, http.StatusOK, s.deej.config.MasterVolumeRange)
+		return
+	}
+
+	var body volumeRange
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4*1024)).Decode(&body); err != nil {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid data"})
+		return
+	}
+
+	if !body.valid() {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"error": "range must be within 0-100 and min below max"})
+		return
+	}
+
+	if err := s.deej.config.SaveMasterVolumeRange(body); err != nil {
+		s.logger.Warnw("Failed to save master volume range", "error", err)
 		s.writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not save config.yaml"})
 		return
 	}

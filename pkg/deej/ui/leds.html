@@ -121,7 +121,16 @@
 
     <section class="win cfg">
       <div class="titlebar"><span class="ttl">Audio &amp; devices</span><span class="btns" aria-hidden="true"><i>_</i><i>▫</i><i class="cl">✕</i></span></div>
-      <div class="winbody"><aside class="side" id="editor"></aside></div>
+      <div class="winbody">
+        <div class="card">
+          <div class="row"><span class="title grow">Master volume range</span><span id="rangeLabel" class="sub"></span></div>
+          <label class="sub" for="rangeMin">Slider at bottom</label>
+          <input id="rangeMin" type="range" min="0" max="100" step="1" value="0" disabled>
+          <label class="sub" for="rangeMax">Slider at top</label>
+          <input id="rangeMax" type="range" min="0" max="100" step="1" value="100" disabled>
+        </div>
+        <aside class="side" id="editor"></aside>
+      </div>
     </section>
   </div>
 
@@ -337,6 +346,53 @@
     changed();
   });
 
+  // ---- master volume range ----------------------------------------------
+
+  var rangeMin = document.getElementById("rangeMin");
+  var rangeMax = document.getElementById("rangeMax");
+  var rangeSaveTimer = null;
+
+  function showRange() {
+    document.getElementById("rangeLabel").textContent = "Master " + rangeMin.value + " – " + rangeMax.value + " %";
+  }
+
+  function rangeChanged(moved) {
+    // min has to stay below max: the handle being dragged pushes the other one along
+    var min = Number(rangeMin.value), max = Number(rangeMax.value);
+    if (min >= max) {
+      if (moved === rangeMin) { min = Math.min(min, 99); max = min + 1; }
+      else { max = Math.max(max, 1); min = max - 1; }
+      rangeMin.value = min;
+      rangeMax.value = max;
+    }
+    showRange();
+    setStatus("");
+
+    // saving rewrites config.yaml and reloads it, so wait until things settle
+    clearTimeout(rangeSaveTimer);
+    rangeSaveTimer = setTimeout(function () {
+      api("/api/master-range", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ min: Number(rangeMin.value), max: Number(rangeMax.value) })
+      }).then(function () { setStatus("Master range saved ✓"); })
+        .catch(function (err) { setStatus(err.message, true); });
+    }, 700);
+  }
+
+  function initRange() {
+    api("/api/master-range").then(function (r) {
+      rangeMin.value = r.min;
+      rangeMax.value = r.max;
+      rangeMin.disabled = rangeMax.disabled = false;
+      showRange();
+    }).catch(function (err) { setStatus("Master range: " + err.message, true); });
+  }
+
+  [rangeMin, rangeMax].forEach(function (input) {
+    input.addEventListener("input", function () { rangeChanged(input); });
+  });
+
   // ---- editor: sessions, slider assignment, COM ports --------------------
 
   var mapping = [], sessions = [], ports = [], mapSaveTimer = null, lastSig = "";
@@ -519,6 +575,7 @@
     // only poll the status afterwards, so we never overwrite what's being edited
     setInterval(refreshConnectionOnly, 3000);
     initEditor();
+    initRange();
   }).catch(function (err) {
     setStatus("Could not load settings: " + err.message, true);
   });

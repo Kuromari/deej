@@ -287,7 +287,7 @@ func (m *sessionMap) applyCurrentSliderValues() {
 					// always set — don't read first. PulseAudio's module-stream-restore
 					// may restore a different volume after session creation, so we
 					// unconditionally enforce the slider value on every tick.
-					if err := session.SetVolume(percentValue); err != nil {
+					if err := session.SetVolume(m.sessionVolume(session, percentValue)); err != nil {
 						m.logger.Debugw("Failed to apply slider value to session, will re-acquire on next refresh",
 							"target", resolvedTarget,
 							"error", err)
@@ -297,7 +297,7 @@ func (m *sessionMap) applyCurrentSliderValues() {
 						m.logger.Debugw("Enforced slider value on session",
 							"target", resolvedTarget,
 							"sliderIdx", sliderIdx,
-							"value", percentValue)
+							"value", m.sessionVolume(session, percentValue))
 					}
 				}
 			}
@@ -344,6 +344,15 @@ func (m *sessionMap) sessionMapped(session Session) bool {
 	return matchFound
 }
 
+// sessionVolume returns the volume a session should get for the given slider value
+func (m *sessionMap) sessionVolume(session Session, sliderValue float32) float32 {
+	if session.Key() == masterSessionName {
+		return m.deej.config.MasterVolumeRange.scale(sliderValue)
+	}
+
+	return sliderValue
+}
+
 func (m *sessionMap) handleSliderMoveEvent(event SliderMoveEvent) {
 
 	// first of all, ensure our session map isn't moldy
@@ -385,8 +394,10 @@ func (m *sessionMap) handleSliderMoveEvent(event SliderMoveEvent) {
 
 			// iterate all matching sessions and adjust the volume of each one
 			for _, session := range sessions {
-				if session.GetVolume() != event.PercentValue {
-					if err := session.SetVolume(event.PercentValue); err != nil {
+				volume := m.sessionVolume(session, event.PercentValue)
+
+				if session.GetVolume() != volume {
+					if err := session.SetVolume(volume); err != nil {
 						m.logger.Warnw("Failed to set target session volume", "error", err)
 						adjustmentFailed = true
 					}

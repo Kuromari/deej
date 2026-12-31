@@ -25,6 +25,9 @@ type CanonicalConfig struct {
 
 	InvertSliders bool
 
+	// the part of the master volume that the full slider travel is mapped to
+	MasterVolumeRange volumeRange
+
 	NoiseReductionLevel string
 
 	logger             *zap.SugaredLogger
@@ -35,6 +38,28 @@ type CanonicalConfig struct {
 
 	userConfig     *viper.Viper
 	internalConfig *viper.Viper
+}
+
+// volumeRange is a section of the volume scale, in percent
+type volumeRange struct {
+	Min int `json:"min"`
+	Max int `json:"max"`
+}
+
+var fullVolumeRange = volumeRange{Min: 0, Max: 100}
+
+func (r volumeRange) valid() bool {
+	return r.Min >= 0 && r.Max <= 100 && r.Min < r.Max
+}
+
+// scale maps a slider value (0.0 to 1.0) into the range. An invalid (or unset)
+// range leaves the value untouched
+func (r volumeRange) scale(v float32) float32 {
+	if !r.valid() {
+		return v
+	}
+
+	return (float32(r.Min) + v*float32(r.Max-r.Min)) / 100
 }
 
 const (
@@ -53,6 +78,8 @@ const (
 	configKeyCOMPort             = "com_port"
 	configKeyBaudRate            = "baud_rate"
 	configKeyNoiseReductionLevel = "noise_reduction"
+	configKeyMasterVolumeMin     = "master_volume_min"
+	configKeyMasterVolumeMax     = "master_volume_max"
 
 	defaultCOMPort  = "COM4"
 	defaultBaudRate = 9600
@@ -89,6 +116,8 @@ func NewConfig(logger *zap.SugaredLogger, notifier Notifier) (*CanonicalConfig, 
 	userConfig.SetDefault(configKeyInvertSliders, false)
 	userConfig.SetDefault(configKeyCOMPort, defaultCOMPort)
 	userConfig.SetDefault(configKeyBaudRate, defaultBaudRate)
+	userConfig.SetDefault(configKeyMasterVolumeMin, fullVolumeRange.Min)
+	userConfig.SetDefault(configKeyMasterVolumeMax, fullVolumeRange.Max)
 
 	internalConfig := viper.New()
 	internalConfig.SetConfigName(internalConfigName)
@@ -238,6 +267,17 @@ func (cc *CanonicalConfig) populateFromVipers() error {
 
 	cc.InvertSliders = cc.userConfig.GetBool(configKeyInvertSliders)
 	cc.NoiseReductionLevel = cc.userConfig.GetString(configKeyNoiseReductionLevel)
+
+	cc.MasterVolumeRange = volumeRange{
+		Min: cc.userConfig.GetInt(configKeyMasterVolumeMin),
+		Max: cc.userConfig.GetInt(configKeyMasterVolumeMax),
+	}
+	if !cc.MasterVolumeRange.valid() {
+		cc.logger.Warnw("Invalid master volume range specified, using the full range",
+			"invalidValue", cc.MasterVolumeRange)
+
+		cc.MasterVolumeRange = fullVolumeRange
+	}
 
 	cc.logger.Debug("Populated config fields from vipers")
 

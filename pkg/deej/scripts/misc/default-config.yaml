@@ -18,6 +18,11 @@ slider_mapping:
 # set this to true if you want the controls inverted (i.e. top is 0%, bottom is 100%)
 invert_sliders: false
 
+# maps the full slider travel to a part of the master volume (in percent)
+# e.g. min 0 and max 40 means: slider fully up = 40% master volume
+master_volume_min: 0
+master_volume_max: 100
+
 # settings for connecting to the arduino board
 com_port: COM4
 baud_rate: 9600
